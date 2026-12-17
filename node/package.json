@@ -107,7 +107,7 @@
             "@protobufjs/utf8": ">=1.1.1",
             "@whiskeysockets/baileys": ">=7.0.0-rc12",
             "axios": ">=1.20.0",
-            "basic-ftp": ">=6.2.1",
+            "basic-ftp": ">=6.2.4 <7",
             "body-parser": ">=2.4.0 <3",
             "fast-uri@3": "^3.1.9",
             "fast-uri@4": "^4.1.5",
@@ -121,7 +121,7 @@
             "langsmith": ">=0.6.0",
             "linkify-it": ">=5.0.2",
             "markdown-it": ">=15.0.3 <16",
-            "minimatch": ">=10.2.3",
+            "minimatch": ">=11.0.8 <12",
             "path-to-regexp": ">=8.4.0",
             "picomatch": ">=4.0.4",
             "postcss": ">=8.5.23",
@@ -151,7 +151,9 @@
             "zod@4": ">=4.6.7 <5",
             "vite": "8.3.7",
             "@mistralai/mistralai@1": "1.15.1",
-            "@mistralai/mistralai>zod": "4.6.7"
+            "@mistralai/mistralai>zod": "4.6.7",
+            "@hono/node-server@2": ">=2.1.6 <3",
+            "glob@10": "14.0.6"
         }
     }
 }
