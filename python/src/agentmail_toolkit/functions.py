@@ -35,6 +35,13 @@ Kwargs = Dict[str, Any]
 # than an invented one.
 MAX_ATTACHMENT_BYTES = int(5.95 * 1024 * 1024)
 
+# filetype reports .docx as its own MIME type, not always as application/zip. A plain
+# zip that isn't Word still fails inside python-docx and falls back.
+DOCX_MIME_TYPES = {
+    "application/zip",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
 
 def list_inboxes(client: AgentMail, kwargs: Kwargs):
     return client.inboxes.list(**kwargs)
@@ -90,7 +97,7 @@ def get_attachment(client: AgentMail, kwargs: Kwargs):
             text = ""
             for page in pymupdf.Document(stream=file_bytes):
                 text += page.get_text() + "\n"
-        if file_type == "application/zip":
+        if file_type in DOCX_MIME_TYPES:
             text = ""
             for paragraph in docx.Document(io.BytesIO(file_bytes)).paragraphs:
                 text += paragraph.text + "\n"
