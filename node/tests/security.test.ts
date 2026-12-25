@@ -14,11 +14,13 @@ function clientWith(attachment: Record<string, unknown>): AgentMailClient {
     } as unknown as AgentMailClient
 }
 
-async function docxBytes(text: string): Promise<Uint8Array> {
+async function docxFromBody(body: string): Promise<Uint8Array> {
     const zip = new JSZip()
-    zip.file('word/document.xml', `<w:document><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`)
+    zip.file('word/document.xml', `<w:document><w:body>${body}</w:body></w:document>`)
     return zip.generateAsync({ type: 'uint8array' })
 }
+
+const docxBytes = (text: string) => docxFromBody(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
 
 afterEach(() => {
     vi.unstubAllGlobals()
@@ -136,6 +138,32 @@ describe('attachment extraction bounds', () => {
 
         const result = await getAttachment(clientWith(attachmentResponse()), ARGS)
         expect((result as { text?: string }).text).toContain('hello from the docx')
+    })
+
+    it.each([
+        [
+            'keeps a line whole around a spell-checker mark',
+            '<w:p><w:r><w:t>Dear </w:t></w:r><w:proofErr w:type="spellStart"/><w:r><w:t>Aarav</w:t></w:r><w:proofErr w:type="spellEnd"/><w:r><w:t>,</w:t></w:r></w:p>',
+            'Dear Aarav,',
+        ],
+        [
+            'leaves out text deleted with change tracking on',
+            '<w:p><w:r><w:t>Pay by </w:t></w:r><w:del w:id="1"><w:r><w:delText>15 May</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>30 June</w:t></w:r></w:ins></w:p>',
+            'Pay by 30 June',
+        ],
+        [
+            'leaves out field codes',
+            '<w:p><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.com" </w:instrText></w:r><w:r><w:t>our site</w:t></w:r></w:p>',
+            'our site',
+        ],
+        [
+            'keeps tabs and line breaks',
+            '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Total</w:t><w:tab/><w:t>1200</w:t><w:br/><w:t>8001 Zurich</w:t></w:r></w:p>',
+            'Total\t1200\n8001 Zurich',
+        ],
+        ['starts a line per paragraph', '<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p w:rsidR="00A1"><w:pPr/><w:r><w:t>Two</w:t></w:r></w:p>', 'One\nTwo'],
+    ])('%s', async (_name, body, expected) => {
+        expect(await extractDocxText(await docxFromBody(body))).toBe(expected)
     })
 
     it('truncates pathologically large extracted text', async () => {

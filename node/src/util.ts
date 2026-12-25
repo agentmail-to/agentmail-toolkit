@@ -170,7 +170,13 @@ export async function extractDocxText(bytes: Uint8Array): Promise<string | undef
             if (!documentXml) return undefined
             return truncateExtracted(
                 documentXml
-                    .replace(/<w:p[^>]*>/g, '\n')
+                    // Not body text: words deleted with change tracking on, and field codes (HYPERLINK "...").
+                    .replace(/<w:(delText|instrText)[^>]*>[^<]*<\/w:\1>/g, '')
+                    // Whole tag names only. <w:proofErr> sits around every name the spell checker
+                    // doesn't know, so matching <w:p...> broke the line on both sides of it.
+                    .replace(/<w:(?:p|br|cr)(?=[\s/>])[^>]*>/g, '\n')
+                    // Without attributes. With them, it defines a tab stop.
+                    .replace(/<w:tab\s*\/>/g, '\t')
                     .replace(/<[^>]+>/g, '')
                     .replace(/&lt;/g, '<')
                     .replace(/&gt;/g, '>')
