@@ -244,7 +244,14 @@ const BaseMessageParams = z.object({
         .describe('Attachments. Each item must specify exactly one of content (base64) or url'),
 })
 
+export const IdempotencyKeySchema = z
+    .string()
+    .regex(/^[!-~]+$/, 'Use a non-empty printable ASCII key without spaces')
+    .optional()
+    .describe('Unique key per intended send. Reuse only for an identical retry within 24 hours. Without a key, check sent mail before retrying an uncertain send.')
+
 export const SendMessageParams = BaseMessageParams.extend({
+    idempotencyKey: IdempotencyKeySchema,
     to: ToSchema.describe(`Recipient addresses, ${ADDRESSES}; at least one of to, cc or bcc is required`),
     cc: CcSchema,
     bcc: BccSchema,
@@ -253,6 +260,7 @@ export const SendMessageParams = BaseMessageParams.extend({
 })
 
 export const ReplyToMessageParams = BaseMessageParams.extend({
+    idempotencyKey: IdempotencyKeySchema,
     messageId: MessageIdSchema,
     replyAll: z
         .boolean()
@@ -343,6 +351,7 @@ export const UpdateDraftParams = z.object({
 })
 
 export const SendDraftParams = z.object({
+    idempotencyKey: IdempotencyKeySchema,
     inboxId: InboxIdSchema,
     draftId: DraftIdSchema,
 })

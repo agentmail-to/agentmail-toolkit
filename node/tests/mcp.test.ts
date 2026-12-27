@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
-import { AgentMailError, type AgentMailClient } from 'agentmail'
+import { AgentMailError, AgentMailClient } from 'agentmail'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -385,4 +385,55 @@ describe('app tools', () => {
         expect(calls).toEqual([['agent@agentmail.to', { authToken: 'eS6aErPmLQFFU1VFy1RsAg', acceptDisclosure: false }]])
         expect(result.structuredContent).toEqual(fixtureByTool.authorize_inbox())
     })
+})
+
+// Exercise both MCP schema validation and the real SDK retry loop. A 502 can
+// arrive after the provider accepted the first POST.
+describe.each(['send_message', 'reply_to_message', 'forward_message', 'send_draft'])('%s retry safety', (name) => {
+    async function send(extra: Record<string, unknown>) {
+        const requests: Request[] = []
+        const client = new AgentMailClient({
+            apiKey: 'test',
+            fetch: async (url, init) => {
+                requests.push(new Request(url, init))
+                if (requests.length === 1) return new Response('upstream error', { status: 502 })
+                return Response.json({ message_id: 'msg_1', thread_id: 'th_1' })
+            },
+        })
+        const mcp = await connect(client)
+        try {
+            const result = await mcp.callTool({ name, arguments: { ...argsByTool[name], ...extra } })
+            return { requests, result }
+        } finally {
+            await mcp.close()
+        }
+    }
+
+    it('surfaces an uncertain send without replaying a keyless POST', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { requests, result } = await send({})
+        expect(requests).toHaveLength(1)
+        expect(requests[0].headers.has('Idempotency-Key')).toBe(false)
+        expect(result.isError).toBe(true)
+    })
+
+    it('preserves a caller key across SDK retries as a header only', async () => {
+        const { requests, result } = await send({ idempotencyKey: 'order-42' })
+        expect(requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual(['order-42', 'order-42'])
+        const bodies = await Promise.all(requests.map((r) => r.text()))
+        expect(bodies[0]).toEqual(bodies[1])
+        expect(bodies[0]).not.toContain('order-42')
+        expect(result.structuredContent).toEqual({ messageId: 'msg_1', threadId: 'th_1' })
+    })
+})
+
+it('rejects an unusable send key before contacting the provider', async () => {
+    const fetch = vi.fn()
+    const client = new AgentMailClient({ apiKey: 'test', fetch })
+    const toolkit = new AgentMailToolkit(client)
+    for (const idempotencyKey of ['', ' ', 'bad\nkey', 42]) {
+        const result = await toolkit.invoke('send_message', client, { ...argsByTool.send_message, idempotencyKey })
+        expect(result.isError).toBe(true)
+    }
+    expect(fetch).not.toHaveBeenCalled()
 })

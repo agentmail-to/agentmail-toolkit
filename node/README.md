@@ -18,6 +18,19 @@ npm install agentmail-toolkit
 export AGENTMAIL_API_KEY=your-api-key
 ```
 
+## Retrying a send
+
+For `send_message`, `reply_to_message`, `send_draft` and `forward_message`, generate a
+unique `idempotencyKey` (for example, a UUID) **before** the first attempt.
+Store it with the operation. Reuse it with the same tool, inbox and payload
+if the response is lost. AgentMail returns the original result for a replay
+and HTTP 409 for conflicting input. Keys expire 24 hours after completion.
+Use a fresh key for each intentional send, even when the content is identical.
+
+The key is optional. Without it, the toolkit disables SDK retries for that
+send, including on HTTP 429. Respect rate limits. After a timeout or gateway
+error, check sent mail before trying again. A fresh call can send a duplicate.
+
 ## Usage
 
 Each framework has its own subpath export. All tools share the same input/output schemas and descriptions - only the wrapping and error-signaling convention differs per framework, matching that framework's own idioms.

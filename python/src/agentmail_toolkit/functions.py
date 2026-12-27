@@ -9,6 +9,9 @@ import logging
 import filetype
 import pymupdf
 import docx
+from pydantic import TypeAdapter
+
+from .schemas import IdempotencyKey
 
 
 logger = logging.getLogger(__name__)
@@ -107,19 +110,33 @@ def get_attachment(client: AgentMail, kwargs: Kwargs):
     return attachment
 
 
+_key_adapter = TypeAdapter(IdempotencyKey)
+
+
+def _send_args(kwargs: Kwargs) -> Kwargs:
+    # A gateway error can arrive after delivery. OpenAI and LiveKit pass
+    # raw arguments, so validate the key before allowing SDK retries.
+    args = dict(kwargs)
+    if args.get("idempotency_key") is None:
+        args["request_options"] = {"max_retries": 0}
+    else:
+        _key_adapter.validate_python(args["idempotency_key"], strict=True)
+    return args
+
+
 def send_message(client: AgentMail, kwargs: Kwargs):
-    return client.inboxes.messages.send(**kwargs)
+    return client.inboxes.messages.send(**_send_args(kwargs))
 
 
 def reply_to_message(client: AgentMail, kwargs: Kwargs):
-    kwargs = dict(kwargs)
+    kwargs = _send_args(kwargs)
     inbox_id = kwargs.pop("inbox_id")
     message_id = kwargs.pop("message_id")
     return client.inboxes.messages.reply(inbox_id, message_id, **kwargs)
 
 
 def forward_message(client: AgentMail, kwargs: Kwargs):
-    kwargs = dict(kwargs)
+    kwargs = _send_args(kwargs)
     inbox_id = kwargs.pop("inbox_id")
     message_id = kwargs.pop("message_id")
     return client.inboxes.messages.forward(inbox_id, message_id, **kwargs)

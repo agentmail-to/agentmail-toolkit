@@ -14,6 +14,7 @@ import {
     UpdateThreadParams,
     GetAttachmentParams,
     ListMessagesParams,
+    IdempotencyKeySchema,
     SendMessageParams,
     ReplyToMessageParams,
     ForwardMessageParams,
@@ -215,19 +216,26 @@ export async function searchMessages(client: AgentMailClient, args: z.infer<type
     return withMessagesAuthentication(await client.inboxes.messages.search(inboxId, { q, ...options }))
 }
 
+// The generic adapter can bypass schema validation. Only allow automatic
+// retries when every POST will carry a usable provider key.
+function sendOptions(key?: string) {
+    const idempotencyKey = IdempotencyKeySchema.parse(key)
+    return idempotencyKey === undefined ? { maxRetries: 0 } : { idempotencyKey }
+}
+
 export async function sendMessage(client: AgentMailClient, args: z.infer<typeof SendMessageParams>) {
-    const { inboxId, ...options } = args
-    return client.inboxes.messages.send(inboxId, options)
+    const { inboxId, idempotencyKey, ...options } = args
+    return client.inboxes.messages.send(inboxId, options, sendOptions(idempotencyKey))
 }
 
 export async function replyToMessage(client: AgentMailClient, args: z.infer<typeof ReplyToMessageParams>) {
-    const { inboxId, messageId, ...options } = args
-    return client.inboxes.messages.reply(inboxId, messageId, options)
+    const { inboxId, messageId, idempotencyKey, ...options } = args
+    return client.inboxes.messages.reply(inboxId, messageId, options, sendOptions(idempotencyKey))
 }
 
 export async function forwardMessage(client: AgentMailClient, args: z.infer<typeof ForwardMessageParams>) {
-    const { inboxId, messageId, ...options } = args
-    return client.inboxes.messages.forward(inboxId, messageId, options)
+    const { inboxId, messageId, idempotencyKey, ...options } = args
+    return client.inboxes.messages.forward(inboxId, messageId, options, sendOptions(idempotencyKey))
 }
 
 export async function updateMessage(client: AgentMailClient, args: z.infer<typeof UpdateMessageParams>) {
@@ -259,7 +267,7 @@ export async function updateDraft(client: AgentMailClient, args: z.infer<typeof 
 
 export async function sendDraft(client: AgentMailClient, args: z.infer<typeof SendDraftParams>) {
     const { inboxId, draftId } = args
-    return client.inboxes.drafts.send(inboxId, draftId, {})
+    return client.inboxes.drafts.send(inboxId, draftId, {}, sendOptions(args.idempotencyKey))
 }
 
 export async function deleteDraft(client: AgentMailClient, args: z.infer<typeof DeleteDraftParams>) {

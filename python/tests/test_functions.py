@@ -96,7 +96,7 @@ def test_get_attachment_scoped_to_inbox(mock_client, make_attachment):
 def test_send_message_call_shape(mock_client):
     functions.send_message(mock_client, {"inbox_id": "in_1", "to": ["a@b.com"]})
     mock_client.inboxes.messages.send.assert_called_once_with(
-        inbox_id="in_1", to=["a@b.com"]
+        inbox_id="in_1", to=["a@b.com"], request_options={"max_retries": 0}
     )
 
 
@@ -106,7 +106,7 @@ def test_reply_to_message_call_shape_and_no_mutation(mock_client):
     original = dict(kwargs)
     functions.reply_to_message(mock_client, kwargs)
     mock_client.inboxes.messages.reply.assert_called_once_with(
-        "in_1", "m_1", text="hi"
+        "in_1", "m_1", text="hi", request_options={"max_retries": 0}
     )
     assert kwargs == original
 
@@ -116,7 +116,7 @@ def test_forward_message_call_shape_and_no_mutation(mock_client):
     original = dict(kwargs)
     functions.forward_message(mock_client, kwargs)
     mock_client.inboxes.messages.forward.assert_called_once_with(
-        "in_1", "m_1", to=["a@b.com"]
+        "in_1", "m_1", to=["a@b.com"], request_options={"max_retries": 0}
     )
     assert kwargs == original
 
