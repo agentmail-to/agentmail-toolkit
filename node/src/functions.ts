@@ -102,7 +102,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 // That covers this field only: the non-MCP adapters don't strip results to the output schema, so
 // they still return the message's other undeclared fields (headers, organization_id).
 function withMessageAuthentication<T extends object>(message: T) {
-    const { authentication_results: raw, authenticationResults: typed, ...rest } = message as T & {
+    const {
+        authentication_results: raw,
+        authenticationResults: typed,
+        ...rest
+    } = message as T & {
         authentication_results?: unknown
         authenticationResults?: unknown
     }
@@ -146,6 +150,53 @@ const MAX_ATTACHMENT_BYTES = 5.95 * 1024 * 1024
 // A direct fetch's own timeout, cancelled early by the caller's signal when there is one.
 const fetchSignal = (ms: number, signal?: AbortSignal) => (signal ? AbortSignal.any([AbortSignal.timeout(ms), signal]) : AbortSignal.timeout(ms))
 
+// Cancellation is best effort. A slow or failed cleanup must not delay the tool
+// result or replace an HTTP error.
+function discardBody(body: ReadableStream<Uint8Array> | ReadableStreamDefaultReader<Uint8Array> | null) {
+    void body?.cancel().catch(() => {})
+}
+
+// Content-Length may be absent or describe compressed bytes. Bound the decoded
+// bytes we retain, and stop once the four-byte signature rules out extraction.
+async function readAttachment(response: Response, attachmentId: string) {
+    if (!response.body) return
+    const reader = response.body.getReader()
+    let bytes = new Uint8Array(0)
+    let size = 0
+    let type: string | undefined
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) return type ? { type, bytes: bytes.subarray(0, size) } : undefined
+            const nextSize = size + value.byteLength
+            if (nextSize > MAX_ATTACHMENT_BYTES) {
+                discardBody(reader)
+                console.error('[agentmail-toolkit] downloaded attachment exceeds cap, skipping', { attachmentId, size: nextSize })
+                return
+            }
+
+            // Grow geometrically so tiny chunks neither accumulate as separate
+            // allocations nor require copying the whole prefix on every read.
+            if (nextSize > bytes.length) {
+                const grown = new Uint8Array(Math.min(MAX_ATTACHMENT_BYTES, Math.max(nextSize, bytes.length * 2)))
+                grown.set(bytes)
+                bytes = grown
+            }
+            bytes.set(value, size)
+            size = nextSize
+            if (!type && size >= 4) {
+                type = detectFileType(bytes)
+                if (type !== 'application/pdf' && type !== 'application/zip') {
+                    discardBody(reader)
+                    return
+                }
+            }
+        }
+    } finally {
+        reader.releaseLock()
+    }
+}
+
 export async function getAttachment(client: AgentMailClient, args: z.infer<typeof GetAttachmentParams>, { signal }: ToolCallOptions = {}) {
     const { inboxId, threadId, attachmentId } = args
 
@@ -169,29 +220,22 @@ export async function getAttachment(client: AgentMailClient, args: z.infer<typeo
     // with no scheme restriction on the target).
     const response = await fetch(attachment.downloadUrl, { signal: fetchSignal(15_000, signal), redirect: 'error' })
     if (!response.ok) {
+        discardBody(response.body)
         throw new Error(`failed to download attachment: HTTP ${response.status}`)
     }
 
     const contentLength = Number(response.headers.get('content-length'))
     if (contentLength && contentLength > MAX_ATTACHMENT_BYTES) {
+        discardBody(response.body)
         console.error('[agentmail-toolkit] content-length exceeds cap, skipping', { attachmentId, contentLength })
         return attachment
     }
 
-    const arrayBuffer = await response.arrayBuffer()
-    if (arrayBuffer.byteLength > MAX_ATTACHMENT_BYTES) {
-        console.error('[agentmail-toolkit] downloaded attachment exceeds cap, skipping', { attachmentId, size: arrayBuffer.byteLength })
-        return attachment
-    }
-    const fileBytes = new Uint8Array(arrayBuffer)
-
-    const detectedType = detectFileType(fileBytes)
-    if (detectedType !== 'application/pdf' && detectedType !== 'application/zip') {
-        return attachment
-    }
+    const file = await readAttachment(response, attachmentId)
+    if (!file) return attachment
 
     try {
-        const text = detectedType === 'application/pdf' ? await extractPdfText(fileBytes) : await extractDocxText(fileBytes)
+        const text = file.type === 'application/pdf' ? await extractPdfText(file.bytes) : await extractDocxText(file.bytes)
         return { ...attachment, text }
     } catch (err) {
         // A malformed/adversarial PDF/DOCX or a bug in unpdf/jszip degrades gracefully
