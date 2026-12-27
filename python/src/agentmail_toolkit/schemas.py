@@ -92,7 +92,17 @@ class Attachment(BaseModel):
     )
 
 
+IdempotencyKey = Annotated[str, Field(pattern=r"^[!-~]+$")]
+
+
 class BaseMessageParams(BaseModel):
+    idempotency_key: Optional[IdempotencyKey] = Field(
+        default=None,
+        description=(
+            "Unique key per intended send. Reuse only for an identical retry within 24 hours. "
+            "Without a key, check sent mail before retrying an uncertain send."
+        ),
+    )
     inbox_id: InboxIdField
     text: Optional[str] = Field(
         default=None,

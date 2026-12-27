@@ -31,6 +31,19 @@ agent = Agent(
 )
 ```
 
+### Retrying a send
+
+For `send_message`, `reply_to_message` and `forward_message`, generate a
+unique `idempotency_key` (for example, a UUID) **before** the first attempt.
+Store it with the operation. Reuse it with the same tool, inbox and payload
+if the response is lost. AgentMail returns the original result for a replay
+and HTTP 409 for conflicting input. Keys expire 24 hours after completion.
+Use a fresh key for each intentional send, even when the content is identical.
+
+The key is optional. Without it, the toolkit disables SDK retries for that
+send, including on HTTP 429. Respect rate limits. After a timeout or gateway
+error, check sent mail before trying again. A fresh call can send a duplicate.
+
 ### Errors
 
 A failed tool call (an AgentMail API error, or any other exception) is surfaced
